@@ -2,7 +2,7 @@
 
 [package]
 name = "sara-desktop"
-version = "0.1.0"
+version = "0.2.0"
 description = "SARA Desktop — Unified cross-platform assistant built on Tauri 2 and Freefall"
 edition = "2021"
 rust-version = "1.85"
