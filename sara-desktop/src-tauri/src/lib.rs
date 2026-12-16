@@ -37,25 +37,32 @@ pub fn current_safety_posture() -> SafetyPosture {
     }
 }
 
-#[tauri::command]
-pub fn get_app_status() -> AppStatus {
-    AppStatus {
-        app_name: "SARA Desktop".to_string(),
-        stage: "Stage 1A Foundation".to_string(),
-        brain_connected: false,
-        safety: current_safety_posture(),
-    }
-}
+pub mod commands {
+    use super::{current_safety_posture, AppStatus, SafetyPosture};
 
-#[tauri::command]
-pub fn get_safety_posture() -> SafetyPosture {
-    current_safety_posture()
+    #[tauri::command]
+    pub fn get_app_status() -> AppStatus {
+        AppStatus {
+            app_name: "SARA Desktop".to_string(),
+            stage: "Stage 1A Foundation".to_string(),
+            brain_connected: false,
+            safety: current_safety_posture(),
+        }
+    }
+
+    #[tauri::command]
+    pub fn get_safety_posture() -> SafetyPosture {
+        current_safety_posture()
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_app_status, get_safety_posture])
+        .invoke_handler(tauri::generate_handler![
+            commands::get_app_status,
+            commands::get_safety_posture
+        ])
         .run(tauri::generate_context!())
         .expect("error while running SARA Desktop");
 }
