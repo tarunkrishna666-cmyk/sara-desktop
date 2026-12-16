@@ -1,24 +1,36 @@
-import { useState } from "react";
 import type { ExecutionMode, TaskRecord } from "../../types/sara";
 import { EmptyState, KeyValueRow, Panel, SegmentedControl, StatusBadge } from "../ui/Primitives";
 
+interface PendingConfirmation {
+  confirmId: string;
+  summary: string;
+}
+
 interface ComputerControlViewProps {
+  brainConnected: boolean;
+  killSwitchStopped: boolean;
   mode: ExecutionMode;
   onModeChange: (next: ExecutionMode) => void;
   targetApp: string;
   onTargetAppChange: (app: string) => void;
   tasks: TaskRecord[];
+  pendingConfirm: PendingConfirmation | null;
+  onConfirmReply: (confirmId: string, approved: boolean) => void;
+  onEmergencyStop: () => void;
 }
 
 export function ComputerControlView({
+  brainConnected,
+  killSwitchStopped,
   mode,
   onModeChange,
   targetApp,
   onTargetAppChange,
   tasks,
+  pendingConfirm,
+  onConfirmReply,
+  onEmergencyStop,
 }: ComputerControlViewProps) {
-  const [confirmState, setConfirmState] = useState<"idle" | "denied">("idle");
-
   return (
     <div className="view-stack">
       <Panel
@@ -27,7 +39,7 @@ export function ComputerControlView({
       >
         <p className="panel-copy" style={{ marginBottom: 14 }}>
           <code>DryRun</code> is the default mode. <code>Drive</code> mode remains disabled until
-          explicit user consent and Rust SafetyGate integration are verified in Stage 1B.
+          explicit user consent and Rust SafetyGate verification are complete.
         </p>
 
         <SegmentedControl
@@ -64,50 +76,73 @@ export function ComputerControlView({
       <div className="two-col-grid">
         <Panel
           title="Emergency Stop (KillSwitch)"
-          badge={<StatusBadge tone="unavailable">Not Connected</StatusBadge>}
+          badge={
+            <StatusBadge tone={brainConnected ? "safe" : "unavailable"}>
+              {brainConnected ? "Armed" : "Not Connected"}
+            </StatusBadge>
+          }
         >
           <p className="panel-copy" style={{ marginBottom: 14 }}>
-            The hardware/OS KillSwitch (<code>Esc × 2</code> and input release) is implemented in
-            <code>freefall-client-core</code> and will bind to this control in Stage 1B.
+            Triggers <code>KillSwitch</code> in <code>freefall-client-core</code> and emits{" "}
+            <code>computer.input.nack</code> (Escape scope) to halt active commands.
           </p>
           <button
             type="button"
             className="btn btn-danger-muted"
-            disabled
-            title="Disabled until connected to the Rust KillSwitch"
+            disabled={!brainConnected}
+            onClick={onEmergencyStop}
+            title="Trigger Rust KillSwitch"
           >
-            Emergency Stop (Offline)
+            {brainConnected ? "Emergency Stop" : "Emergency Stop (Offline)"}
           </button>
           <div className="kv-list">
-            <KeyValueRow label="Rust KillSwitch" value="Pending Stage 1B Worker" />
+            <KeyValueRow
+              label="Rust KillSwitch"
+              value={
+                killSwitchStopped
+                  ? "Stopped (Reconnect Required)"
+                  : brainConnected
+                    ? "Armed"
+                    : "Engine Disconnected"
+              }
+            />
             <KeyValueRow label="Drive Consent" value="Disabled" />
           </div>
         </Panel>
 
         <Panel
           title="Sensitive Action Confirmation"
-          badge={<StatusBadge tone="safe">Default Deny</StatusBadge>}
+          badge={
+            <StatusBadge tone={pendingConfirm ? "disconnected" : "safe"}>
+              {pendingConfirm ? "Action Pending" : "Default Deny"}
+            </StatusBadge>
+          }
         >
           <p className="panel-copy" style={{ marginBottom: 14 }}>
             Sensitive actions never auto-approve. When the engine raises a{" "}
             <code>confirm.request</code>, SARA pauses execution until you explicitly approve or deny.
           </p>
           <div className="kv-list">
-            <KeyValueRow label="Pending Request" value="None (Engine Disconnected)" />
             <KeyValueRow
-              label="Policy"
-              value={confirmState === "denied" ? "Denied (Default)" : "Explicit Prompt"}
+              label="Pending Request"
+              value={pendingConfirm ? pendingConfirm.summary : "None"}
             />
+            <KeyValueRow label="Policy" value="Explicit Prompt" />
           </div>
           <div className="btn-row" style={{ marginTop: 12 }}>
-            <button type="button" className="btn btn-primary" disabled>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!pendingConfirm || killSwitchStopped}
+              onClick={() => pendingConfirm && onConfirmReply(pendingConfirm.confirmId, true)}
+            >
               Approve Action
             </button>
             <button
               type="button"
               className="btn btn-secondary"
-              disabled
-              onClick={() => setConfirmState("denied")}
+              disabled={!pendingConfirm}
+              onClick={() => pendingConfirm && onConfirmReply(pendingConfirm.confirmId, false)}
             >
               Deny Action
             </button>

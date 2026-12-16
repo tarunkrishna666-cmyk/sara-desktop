@@ -1,21 +1,28 @@
 import { useState, type FormEvent } from "react";
-import type { AppStatus, ExecutionMode, NavSectionId, TaskRecord } from "../../types/sara";
+import type { AppStatus, ExecutionMode, NavSectionId, OrbState, TaskRecord } from "../../types/sara";
+import { SaraOrb } from "../SaraOrb";
 import { EmptyState, Panel, StatusBadge } from "../ui/Primitives";
 
 interface HomeViewProps {
   status: AppStatus;
   mode: ExecutionMode;
+  orbState: OrbState;
+  killSwitchStopped: boolean;
   recentTasks: TaskRecord[];
   onNavigate: (id: NavSectionId) => void;
   onSubmitCommand: (text: string) => void;
+  onConnectEngine: () => void;
 }
 
 export function HomeView({
   status,
   mode,
+  orbState,
+  killSwitchStopped,
   recentTasks,
   onNavigate,
   onSubmitCommand,
+  onConnectEngine,
 }: HomeViewProps) {
   const [command, setCommand] = useState("");
 
@@ -32,12 +39,22 @@ export function HomeView({
   return (
     <div className="view-stack">
       <section className="hero-card">
-        <div className="hero-eyebrow">SARA DESKTOP · {status.productDescription.toUpperCase()}</div>
-        <h2 className="hero-title">Welcome to SARA.</h2>
-        <p className="hero-description">
-          Plan tasks, inspect screen context, and supervise desktop automation with explicit
-          safety gates. Automation defaults to <strong>{mode}</strong>.
-        </p>
+        <div className="home-hero-grid">
+          <div className="home-hero-copy">
+            <div className="hero-eyebrow">SARA DESKTOP · {status.productDescription.toUpperCase()}</div>
+            <h2 className="hero-title">Welcome to SARA.</h2>
+            <p className="hero-description">
+              Plan tasks, inspect screen context, and supervise desktop automation with explicit
+              safety gates. Automation defaults to <strong>{mode}</strong>.
+            </p>
+          </div>
+          <div className="home-hero-orb">
+            <SaraOrb state={orbState} size="lg" />
+            <StatusBadge tone={status.brainConnected ? "connected" : "disconnected"}>
+              Orb: {orbState}
+            </StatusBadge>
+          </div>
+        </div>
 
         <form className="composer-form" onSubmit={handleSubmit}>
           <input
@@ -48,9 +65,23 @@ export function HomeView({
             placeholder="Describe a task or question for SARA..."
             aria-label="Main command composer"
           />
-          <button type="submit" className="btn btn-primary" disabled={!command.trim()}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={!command.trim() || !status.brainConnected || killSwitchStopped}
+            title={
+              !status.brainConnected
+                ? "Connect the Python engine first"
+                : "Send to Chat"
+            }
+          >
             Send to Chat
           </button>
+          {!status.brainConnected ? (
+            <button type="button" className="btn btn-secondary" onClick={onConnectEngine}>
+              Connect Engine
+            </button>
+          ) : null}
         </form>
 
         <div className="btn-row" style={{ marginTop: 12 }}>

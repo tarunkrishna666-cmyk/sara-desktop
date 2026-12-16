@@ -5,6 +5,7 @@ import { EmptyState, Panel, StatusBadge } from "../ui/Primitives";
 
 interface ChatViewProps {
   brainConnected: boolean;
+  killSwitchStopped: boolean;
   messages: ChatMessage[];
   isLoading: boolean;
   errorMessage: string | null;
@@ -16,6 +17,7 @@ interface ChatViewProps {
 
 export function ChatView({
   brainConnected,
+  killSwitchStopped,
   messages,
   isLoading,
   errorMessage,
@@ -182,7 +184,18 @@ export function ChatView({
           >
             Stop
           </button>
-          <button type="submit" className="btn btn-primary" disabled={!draft.trim()}>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={!draft.trim() || isLoading || killSwitchStopped || !brainConnected}
+            title={
+              !brainConnected
+                ? "Connect the Python engine before sending messages"
+                : killSwitchStopped
+                  ? "Reconnect after Emergency Stop before sending messages"
+                  : "Send message"
+            }
+          >
             Send
           </button>
         </form>

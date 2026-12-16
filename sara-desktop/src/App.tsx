@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   INITIAL_APP_STATUS,
   INITIAL_GESTURE_MAPPINGS,
@@ -22,6 +23,7 @@ import type {
   GeneralSettings,
   GestureSettings,
   NavSectionId,
+  OrbState,
   TaskRecord,
   ThemeMode,
   VisionSettings,
@@ -37,6 +39,22 @@ interface PersistedPrefs {
   visionScope?: VisionSettings["scope"];
   gestureSensitivity?: number;
 }
+
+interface EngineStatusPayload {
+  connected: boolean;
+  connecting?: boolean;
+  sessionId?: string | null;
+  lastError?: string | null;
+  killSwitchStopped?: boolean;
+  endpoint?: string;
+}
+
+type FrontendBrainEvent =
+  | { kind: "say"; text: string }
+  | { kind: "label"; label: string; detail?: string | null }
+  | { kind: "task_updated"; task_id: string; state: string; title: string }
+  | { kind: "confirm_request"; confirm_id: string; summary: string }
+  | { kind: "error"; code: string; message: string };
 
 function loadPrefs(): PersistedPrefs {
   try {
@@ -63,9 +81,20 @@ function nowTime(): string {
 
 export function App() {
   const initialPrefs = loadPrefs();
+  const hasTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
   const [activeSection, setActiveSection] = useState<NavSectionId>("home");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [status, setStatus] = useState<AppStatus>(INITIAL_APP_STATUS);
+  const [isConnecting, setIsConnecting] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [killSwitchStopped, setKillSwitchStopped] = useState(false);
+  const [engineLabel, setEngineLabel] = useState<string | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    confirmId: string;
+    summary: string;
+  } | null>(null);
+
   const [theme, setTheme] = useState<ThemeMode>(initialPrefs.theme ?? "dark");
   const [mode, setMode] = useState<ExecutionMode>("DryRun");
   const [targetApp, setTargetApp] = useState("");
@@ -114,7 +143,6 @@ export function App() {
   }, [theme, generalSettings, voiceSettings, visionSettings.scope, gestureSettings.sensitivity]);
 
   useEffect(() => {
-    const hasTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
     if (!hasTauri) {
       return;
     }
@@ -124,18 +152,87 @@ export function App() {
           ...prev,
           ...res,
           productDescription: prev.productDescription,
-          stage: "Frontend Milestone",
           safety: {
             ...prev.safety,
             ...(res.safety ?? {}),
-            killSwitchReady: false,
           },
         }));
       })
       .catch(() => {
         // Keep safe defaults when IPC is unavailable.
       });
-  }, []);
+
+    let unlistenStatus: (() => void) | undefined;
+    let unlistenEvent: (() => void) | undefined;
+
+    listen<EngineStatusPayload>("sara://engine-status", (event) => {
+      const p = event.payload;
+      setIsConnecting(Boolean(p.connecting));
+      setKillSwitchStopped(Boolean(p.killSwitchStopped));
+      setStatus((prev) => ({
+        ...prev,
+        brainConnected: p.connected,
+      }));
+      if (!p.connected) {
+        setIsGenerating(false);
+        setEngineLabel(null);
+        setPendingConfirm(null);
+      }
+      if (p.lastError) {
+        setChatError(p.lastError);
+      }
+    }).then((fn) => {
+      unlistenStatus = fn;
+    });
+
+    listen<FrontendBrainEvent>("sara://brain-event", (event) => {
+      const ev = event.payload;
+      const timestamp = nowTime();
+      if (ev.kind === "say") {
+        setIsGenerating(false);
+        setEngineLabel("Responding");
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            role: "assistant",
+            content: ev.text,
+            timestamp,
+            status: "sent",
+          },
+        ]);
+      } else if (ev.kind === "label") {
+        setEngineLabel(ev.label);
+        if (ev.label === "Paused" || ev.label === "Listening") {
+          setIsGenerating(false);
+        }
+      } else if (ev.kind === "task_updated") {
+        setTasks((prev) => [
+          {
+            id: `${ev.task_id}-${Date.now()}`,
+            title: ev.title,
+            mode,
+            timestamp,
+            status: ev.state === "done" ? "completed" : ev.state === "blocked" ? "blocked" : "dry-run",
+          },
+          ...prev,
+        ]);
+      } else if (ev.kind === "confirm_request") {
+        setPendingConfirm({ confirmId: ev.confirm_id, summary: ev.summary });
+        setActiveSection("computer-control");
+      } else if (ev.kind === "error") {
+        setIsGenerating(false);
+        setChatError(`${ev.code}: ${ev.message}`);
+      }
+    }).then((fn) => {
+      unlistenEvent = fn;
+    });
+
+    return () => {
+      unlistenStatus?.();
+      unlistenEvent?.();
+    };
+  }, [hasTauri]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -152,7 +249,52 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const handleSendMessage = (text: string, attachments: string[]) => {
+  const handleToggleEngine = async () => {
+    if (!hasTauri) {
+      return;
+    }
+    if (status.brainConnected) {
+      await invoke("disconnect_engine").catch((err) => setChatError(String(err)));
+      return;
+    }
+    setIsConnecting(true);
+    setChatError(null);
+    try {
+      await invoke("connect_engine");
+    } catch (err) {
+      setIsConnecting(false);
+      setChatError(String(err));
+    }
+  };
+
+  const handleEmergencyStop = async () => {
+    if (!hasTauri || !status.brainConnected) {
+      return;
+    }
+    try {
+      await invoke("emergency_stop");
+      setIsGenerating(false);
+      setKillSwitchStopped(true);
+      setPendingConfirm(null);
+      setEngineLabel("Paused");
+    } catch (err) {
+      setChatError(String(err));
+    }
+  };
+
+  const handleConfirmReply = async (confirmId: string, approved: boolean) => {
+    if (!hasTauri) {
+      return;
+    }
+    try {
+      await invoke("reply_confirmation", { confirmId, approved });
+      setPendingConfirm(null);
+    } catch (err) {
+      setChatError(String(err));
+    }
+  };
+
+  const handleSendMessage = async (text: string, attachments: string[]) => {
     const timestamp = nowTime();
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -183,15 +325,30 @@ export function App() {
       ...prev,
     ]);
 
-    if (!status.brainConnected) {
+    if (killSwitchStopped) {
+      setChatError("Emergency Stop is active. Disconnect and reconnect to start a new session.");
+      return;
+    }
+
+    if (!status.brainConnected || !hasTauri) {
       setChatError(
         "Python intelligence engine is disconnected. Message staged locally without a simulated AI response."
       );
+      return;
+    }
+
+    setIsGenerating(true);
+    setChatError(null);
+    try {
+      await invoke("send_chat_message", { text });
+    } catch (err) {
+      setIsGenerating(false);
+      setChatError(String(err));
     }
   };
 
   const handleStageInChat = (text: string) => {
-    handleSendMessage(text, []);
+    void handleSendMessage(text, []);
     setActiveSection("chat");
   };
 
@@ -200,6 +357,17 @@ export function App() {
   };
 
   const currentNav = NAV_ITEMS.find((item) => item.id === activeSection);
+  const orbState: OrbState = chatError
+    ? "error"
+    : !status.brainConnected
+      ? "disconnected"
+      : isGenerating || engineLabel === "Thinking" || engineLabel === "Acting"
+        ? "processing"
+        : engineLabel === "Responding"
+          ? "responding"
+          : engineLabel === "Listening"
+            ? "listening"
+            : "idle";
 
   return (
     <div className="app-shell">
@@ -207,6 +375,7 @@ export function App() {
         activeSection={activeSection}
         onSelect={setActiveSection}
         brainConnected={status.brainConnected}
+        orbState={orbState}
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
       />
@@ -217,9 +386,13 @@ export function App() {
           stage={status.stage}
           mode={mode}
           brainConnected={status.brainConnected}
+          isConnecting={isConnecting}
+          canConnectEngine={hasTauri}
           theme={theme}
           onToggleTheme={toggleTheme}
           onOpenMenu={() => setSidebarOpen(true)}
+          onToggleEngine={() => void handleToggleEngine()}
+          onEmergencyStop={() => void handleEmergencyStop()}
         />
 
         <div className="workspace-content">
@@ -227,33 +400,46 @@ export function App() {
             <HomeView
               status={status}
               mode={mode}
+              orbState={orbState}
+              killSwitchStopped={killSwitchStopped}
               recentTasks={tasks}
               onNavigate={setActiveSection}
               onSubmitCommand={handleStageInChat}
+              onConnectEngine={() => void handleToggleEngine()}
             />
           ) : null}
           {activeSection === "chat" ? (
             <ChatView
               brainConnected={status.brainConnected}
+              killSwitchStopped={killSwitchStopped}
               messages={messages}
-              isLoading={false}
+              isLoading={isGenerating}
               errorMessage={chatError}
-              onSendMessage={handleSendMessage}
-              onStopGeneration={() => setChatError(null)}
+              onSendMessage={(text, attachments) => void handleSendMessage(text, attachments)}
+              onStopGeneration={() => void handleEmergencyStop()}
               onClearError={() => setChatError(null)}
               onClearMessages={() => setMessages([])}
             />
           ) : null}
           {activeSection === "voice" ? (
-            <VoiceView settings={voiceSettings} onChange={setVoiceSettings} />
+            <VoiceView
+              brainConnected={status.brainConnected}
+              settings={voiceSettings}
+              onChange={setVoiceSettings}
+            />
           ) : null}
           {activeSection === "computer-control" ? (
             <ComputerControlView
+              brainConnected={status.brainConnected}
+              killSwitchStopped={killSwitchStopped}
               mode={mode}
               onModeChange={setMode}
               targetApp={targetApp}
               onTargetAppChange={setTargetApp}
               tasks={tasks}
+              pendingConfirm={pendingConfirm}
+              onConfirmReply={(id, approved) => void handleConfirmReply(id, approved)}
+              onEmergencyStop={() => void handleEmergencyStop()}
             />
           ) : null}
           {activeSection === "vision" ? (

@@ -1,12 +1,14 @@
 import type { KeyboardEvent } from "react";
 import { NAV_ITEMS } from "../data/saraDefaults";
-import type { NavItem, NavSectionId } from "../types/sara";
-import { NavIcon, SaraMark } from "./Icons";
+import type { NavItem, NavSectionId, OrbState } from "../types/sara";
+import { NavIcon } from "./Icons";
+import { SaraOrb } from "./SaraOrb";
 
 interface SidebarProps {
   activeSection: NavSectionId;
   onSelect: (id: NavSectionId) => void;
   brainConnected: boolean;
+  orbState: OrbState;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -21,6 +23,7 @@ export function Sidebar({
   activeSection,
   onSelect,
   brainConnected,
+  orbState,
   isOpen,
   onClose,
 }: SidebarProps) {
@@ -53,7 +56,7 @@ export function Sidebar({
       >
         <div className="brand-header">
           <div className="brand-mark">
-            <SaraMark />
+            <SaraOrb state={orbState} size="sm" />
           </div>
           <div className="brand-copy">
             <span className="brand-title">SARA</span>

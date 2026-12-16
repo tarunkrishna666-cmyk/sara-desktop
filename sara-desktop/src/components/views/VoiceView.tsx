@@ -1,14 +1,21 @@
 import { useState } from "react";
-import type { VoicePhase, VoiceSettings } from "../../types/sara";
+import type { OrbState, VoicePhase, VoiceSettings } from "../../types/sara";
+import { SaraOrb } from "../SaraOrb";
 import { KeyValueRow, Panel, SegmentedControl, StatusBadge, ToggleSwitch } from "../ui/Primitives";
 
 interface VoiceViewProps {
+  brainConnected: boolean;
   settings: VoiceSettings;
   onChange: (next: VoiceSettings) => void;
 }
 
-export function VoiceView({ settings, onChange }: VoiceViewProps) {
+export function VoiceView({ brainConnected, settings, onChange }: VoiceViewProps) {
   const [phase, setPhase] = useState<VoicePhase>("idle");
+  const orbState: OrbState = !brainConnected
+    ? "disconnected"
+    : phase === "speaking"
+      ? "responding"
+      : phase;
 
   return (
     <div className="view-stack">
@@ -22,12 +29,13 @@ export function VoiceView({ settings, onChange }: VoiceViewProps) {
           title="Microphone &amp; Push-to-Talk"
           badge={<StatusBadge tone="unavailable">Hardware Disconnected</StatusBadge>}
         >
-          <div className="voice-orb" aria-label={`Voice state: ${phase}`}>
-            <strong>{phase.toUpperCase()}</strong>
+          <div style={{ display: "flex", justifyContent: "center", margin: "10px 0" }}>
+            <SaraOrb state={orbState} size="lg" />
           </div>
           <p className="panel-copy" style={{ textAlign: "center", marginBottom: 14 }}>
-            Visual state preview only. Push-to-talk hotkey and live audio streaming connect with the
-            native audio bridge.
+            {brainConnected
+              ? `Voice phase: ${phase}.`
+              : "Orb shows Disconnected while the engine and microphone are offline."}
           </p>
           <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
             <SegmentedControl

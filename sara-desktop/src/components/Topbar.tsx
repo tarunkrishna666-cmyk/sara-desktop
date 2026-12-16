@@ -6,9 +6,13 @@ interface TopbarProps {
   stage: string;
   mode: ExecutionMode;
   brainConnected: boolean;
+  isConnecting: boolean;
+  canConnectEngine: boolean;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenMenu: () => void;
+  onToggleEngine: () => void;
+  onEmergencyStop: () => void;
 }
 
 export function Topbar({
@@ -16,9 +20,13 @@ export function Topbar({
   stage,
   mode,
   brainConnected,
+  isConnecting,
+  canConnectEngine,
   theme,
   onToggleTheme,
   onOpenMenu,
+  onToggleEngine,
+  onEmergencyStop,
 }: TopbarProps) {
   return (
     <header className="topbar">
@@ -36,8 +44,21 @@ export function Topbar({
       </div>
       <div className="topbar-controls">
         <StatusBadge tone={brainConnected ? "connected" : "disconnected"}>
-          {brainConnected ? "AI Engine Online" : "AI Engine Disconnected"}
+          {brainConnected ? "AI Engine Online" : isConnecting ? "Connecting..." : "AI Engine Disconnected"}
         </StatusBadge>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={!canConnectEngine || isConnecting}
+          onClick={onToggleEngine}
+          title={
+            canConnectEngine
+              ? "Connect or disconnect the local Python intelligence engine"
+              : "Engine supervision is available in the Tauri desktop app"
+          }
+        >
+          {brainConnected ? "Disconnect" : isConnecting ? "Connecting..." : "Connect Engine"}
+        </button>
         <StatusBadge tone="safe">Mode: {mode}</StatusBadge>
         <button
           type="button"
@@ -50,10 +71,15 @@ export function Topbar({
         <button
           type="button"
           className="btn btn-danger-muted"
-          disabled
-          title="Emergency Stop activates once connected to the Rust KillSwitch"
+          disabled={!brainConnected}
+          onClick={onEmergencyStop}
+          title={
+            brainConnected
+              ? "Trigger Rust KillSwitch and stop active automation (Esc × 2)"
+              : "Emergency Stop activates once connected to the Rust KillSwitch"
+          }
         >
-          Emergency Stop (Offline)
+          {brainConnected ? "Emergency Stop" : "Emergency Stop (Offline)"}
         </button>
       </div>
     </header>

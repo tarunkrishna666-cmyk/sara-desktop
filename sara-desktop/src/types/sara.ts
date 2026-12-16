@@ -18,6 +18,14 @@ export type ConnectionState = "connected" | "disconnected" | "unavailable";
 
 export type VoicePhase = "idle" | "listening" | "processing" | "speaking";
 
+export type OrbState =
+  | "idle"
+  | "listening"
+  | "processing"
+  | "responding"
+  | "disconnected"
+  | "error";
+
 export type CaptureScopeKind = "private-app" | "full-screen";
 
 export type SettingsTabId =
