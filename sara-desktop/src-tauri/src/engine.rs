@@ -393,6 +393,7 @@ pub fn connect(app: AppHandle, state: &EngineState) -> Result<EngineStatusPayloa
 
             let app_for_event = app.clone();
             let app_for_status = app.clone();
+            let status_shared = Arc::clone(&shared);
             run_session_loop(
                 transport,
                 rx,
@@ -401,7 +402,7 @@ pub fn connect(app: AppHandle, state: &EngineState) -> Result<EngineStatusPayloa
                     let _ = app_for_event.emit("sara://brain-event", event);
                 },
                 move || {
-                    emit_status(&app_for_status, &shared);
+                    emit_status(&app_for_status, &status_shared);
                 },
             );
         })
